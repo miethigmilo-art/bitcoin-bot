@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bitcoin Trading Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0f0f0f; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; min-height: 100vh; }
+    header { background: #1a1a2e; padding: 16px 24px; display: flex; align-items: center; gap: 12px; border-bottom: 2px solid #f7931a; }
+    header h1 { font-size: 1.4rem; color: #f7931a; }
+    header span { font-size: 0.85rem; color: #888; }
+    .server-bar { background: #111; padding: 10px 24px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #222; }
+    .server-bar input { flex: 1; max-width: 340px; padding: 6px 10px; background: #1e1e1e; border: 1px solid #333; color: #eee; border-radius: 4px; font-size: 0.85rem; }
+    .server-bar button { padding: 6px 14px; border: none; border-radius: 4px; cursor: pointer; font-size: 0.82rem; }
+    .btn-load   { background: #f7931a; color: #000; font-weight: bold; }
+    .btn-clear  { background: #333; color: #aaa; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #555; display: inline-block; }
+    .status-dot.ok  { background: #4ade80; }
+    .status-dot.err { background: #f87171; }
+
+    .tabs { display: flex; gap: 2px; background: #111; padding: 0 24px; border-bottom: 1px solid #222; overflow-x: auto; }
+    .tab { padding: 10px 18px; cursor: pointer; font-size: 0.88rem; color: #888; border-bottom: 3px solid transparent; white-space: nowrap; transition: 0.2s; }
+    .tab:hover { color: #ccc; }
+    .tab.active { color: #f7931a; border-bottom-color: #f7931a; }
+
+    .content { padding: 24px; max-width: 1200px; margin: 0 auto; }
+    .hidden { display: none !important; }
+
+    /* Overview */
+    .karten { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .karte { background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; }
+    .karte h3 { font-size: 0.9rem; color: #888; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .karte .wert { font-size: 1.6rem; font-weight: bold; }
+    .karte .wert.gruen { color: #4ade80; }
+    .karte .wert.rot   { color: #f87171; }
+    .karte .wert.gold  { color: #f7931a; }
+    .karte .sub  { font-size: 0.8rem; color: #666; margin-top: 4px; }
+
+    /* Strategie-Detail */
+    .strat-header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .strat-header h2 { font-size: 1.2rem; }
+    .badge { padding: 3px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: bold; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat-box { background: #1a1a1a; border: 1px solid #252525; border-radius: 6px; padding: 12px; }
+    .stat-box .label { font-size: 0.75rem; color: #666; margin-bottom: 4px; }
+    .stat-box .val   { font-size: 1.1rem; font-weight: bold; }
+
+    .chart-wrap { background: #1a1a1a; border: 1px solid #252525; border-radius: 8px; padding: 16px; margin-bottom: 20px; }
+    .chart-wrap h3 { font-size: 0.88rem; color: #666; margin-bottom: 12px; }
+
+    .filter-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+    .filter-bar input  { padding: 6px 10px; background: #1e1e1e; border: 1px solid #333; color: #eee; border-radius: 4px; font-size: 0.82rem; }
+    .filter-bar select { padding: 6px 10px; background: #1e1e1e; border: 1px solid #333; color: #eee; border-radius: 4px; font-size: 0.82rem; }
+    .filter-bar button { padding: 6px 12px; background: #333; border: none; color: #aaa; border-radius: 4px; cursor: pointer; font-size: 0.82rem; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th { text-align: left; color: #555; font-weight: normal; padding: 8px 10px; border-bottom: 1px solid #222; }
+    td { padding: 8px 10px; border-bottom: 1px solid #1a1a1a; }
+    tr:hover td { background: #1e1e1e; }
+    .pnl-pos { color: #4ade80; font-weight: bold; }
+    .pnl-neg { color: #f87171; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+<header>
+  <svg width="28" height="28" viewBox="0 0 32 32" fill="#f7931a"><path d="M16 0C7.163 0 0 7.163 0 16s7.163 16 16 16 16-7.163 16-16S24.837 0 16 0zm3.5 22.5h-7v-2h7v2zm1-4h-9v-2h9v2zm.5-4H11v-2h10v2z"/></svg>
+  <h1>Bitcoin Trading Dashboard</h1>
+  <span id="letzteAktualisierung">–</span>
+</header>
+
+<div class="server-bar">
+  <input type="text" id="serverUrl" placeholder="http://localhost:3001" />
+  <button class="btn-load" onclick="ladeDaten()">Laden</button>
+  <button class="btn-clear" onclick="clearCache()">Cache leeren</button>
+  <span class="status-dot" id="statusDot"></span>
+  <span id="statusText" style="font-size:0.8rem;color:#555">–</span>
+</div>
+
+<div class="tabs">
+  <div class="tab active" onclick="zeigeTab('overview', this)">Übersicht</div>
+  <div class="tab" onclick="zeigeTab('konservativ', this)">Konservativ</div>
+  <div class="tab" onclick="zeigeTab('aggressiv', this)"  >Aggressiv</div>
+</div>
+
+<div class="content">
+
+  <!-- Übersicht -->
+  <div id="tab-overview">
+    <div class="karten" id="karten-overview"></div>
+  </div>
+
+  <!-- Konservativ -->
+  <div id="tab-konservativ" class="hidden">
+    <div class="strat-header">
+      <h2>Konservativ</h2>
+      <span class="badge" style="background:#f7931a22;color:#f7931a">1% Risiko · 2x Leverage · RRR ≥ 2.0</span>
+    </div>
+    <div class="stats-grid" id="stats-konservativ"></div>
+    <div class="chart-wrap"><h3>Equity-Kurve</h3><canvas id="chart-konservativ" height="120"></canvas></div>
+    <div class="filter-bar">
+      <input type="date" id="datum-konservativ">
+      <select id="dir-konservativ"><option value="">Alle Richtungen</option><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
+      <button onclick="filterTrades('konservativ')">Filtern</button>
+      <button onclick="filterTrades('konservativ', true)">Reset</button>
+    </div>
+    <table><thead><tr><th>Datum</th><th>Side</th><th>P&L</th><th>Equity</th></tr></thead>
+    <tbody id="trades-konservativ"></tbody></table>
+  </div>
+
+  <!-- Aggressiv -->
+  <div id="tab-aggressiv" class="hidden">
+    <div class="strat-header">
+      <h2>Aggressiv</h2>
+      <span class="badge" style="background:#ff6b3522;color:#ff6b35">2.5% Risiko · 2x Leverage · RRR ≥ 1.5</span>
+    </div>
+    <div class="stats-grid" id="stats-aggressiv"></div>
+    <div class="chart-wrap"><h3>Equity-Kurve</h3><canvas id="chart-aggressiv" height="120"></canvas></div>
+    <div class="filter-bar">
+      <input type="date" id="datum-aggressiv">
+      <select id="dir-aggressiv"><option value="">Alle Richtungen</option><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
+      <button onclick="filterTrades('aggressiv')">Filtern</button>
+      <button onclick="filterTrades('aggressiv', true)">Reset</button>
+    </div>
+    <table><thead><tr><th>Datum</th><th>Side</th><th>P&L</th><th>Equity</th></tr></thead>
+    <tbody id="trades-aggressiv"></tbody></table>
+  </div>
+
+</div>
+
+<script>
+const STRATEGIEN = ['konservativ', 'aggressiv'];
+const FARBEN = { konservativ: '#f7931a', aggressiv: '#ff6b35' };
+const CACHE_KEY = 'btcbot_cache';
+const charts = {};
+let alleTradesDaten = {};
+
+function getServerUrl() {
+  const v = document.getElementById('serverUrl').value.trim() || 'http://localhost:3001';
+  localStorage.setItem('btcbot_url', v);
+  return v;
+}
+
+window.onload = () => {
+  const saved = localStorage.getItem('btcbot_url') || 'http://localhost:3001';
+  document.getElementById('serverUrl').value = saved;
+  const cached = localStorage.getItem(CACHE_KEY);
+  if (cached) {
+    try { renderAlles(JSON.parse(cached)); } catch(e) {}
+  }
+};
+
+function clearCache() {
+  localStorage.removeItem(CACHE_KEY);
+  location.reload();
+}
+
+function setStatus(ok, text) {
+  const dot  = document.getElementById('statusDot');
+  const span = document.getElementById('statusText');
+  dot.className  = 'status-dot ' + (ok ? 'ok' : 'err');
+  span.textContent = text;
+}
+
+async function ladeDaten() {
+  const url = getServerUrl();
+  try {
+    setStatus(false, 'Lade…');
+    const [perf, equity, ...tradeListen] = await Promise.all([
+      fetch(`${url}/api/performance`).then(r => r.json()),
+      fetch(`${url}/api/equity`).then(r => r.json()),
+      ...STRATEGIEN.map(s => fetch(`${url}/api/trades/${s}`).then(r => r.json()))
+    ]);
+
+    const trades = {};
+    STRATEGIEN.forEach((s, i) => { trades[s] = tradeListen[i]; });
+
+    const data = { perf, equity, trades, ts: new Date().toISOString() };
+    localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+    renderAlles(data);
+    setStatus(true, `Aktualisiert ${new Date().toLocaleTimeString('de-DE')}`);
+    document.getElementById('letzteAktualisierung').textContent = `Stand: ${new Date().toLocaleString('de-DE')}`;
+  } catch(e) {
+    setStatus(false, 'Verbindungsfehler: ' + e.message);
+  }
+}
+
+function renderAlles(data) {
+  alleTradesDaten = data.trades || {};
+  renderOverview(data.perf);
+  STRATEGIEN.forEach(s => {
+    renderStats(s, data.perf?.[s], data.trades?.[s]);
+    renderChart(s, data.equity?.[s]);
+    renderTrades(s, data.trades?.[s]);
+  });
+}
+
+function renderOverview(perf) {
+  if (!perf) return;
+  const cont = document.getElementById('karten-overview');
+  cont.innerHTML = '';
+  for (const strat of STRATEGIEN) {
+    const p   = perf[strat] || {};
+    const pnl = p.gesamtPnL ?? 0;
+    const cls = pnl >= 0 ? 'gruen' : 'rot';
+    cont.innerHTML +=
+      `<div class="karte">
+        <h3>${strat}</h3>
+        <div class="wert ${cls}">${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} €</div>
+        <div class="sub">Win: ${p.winRate ?? 0}% | Trades: ${p.trades ?? 0} | Equity: ${(p.equity ?? 0).toFixed(2)} €</div>
+       </div>`;
+  }
+  const gesamt = STRATEGIEN.reduce((s, k) => s + (perf[k]?.gesamtPnL ?? 0), 0);
+  cont.innerHTML +=
+    `<div class="karte">
+      <h3>Gesamt P&L</h3>
+      <div class="wert gold">${gesamt >= 0 ? '+' : ''}${gesamt.toFixed(2)} €</div>
+      <div class="sub">Alle Strategien kombiniert</div>
+     </div>`;
+}
+
+function renderStats(strat, p, trades) {
+  if (!p) return;
+  const cont = document.getElementById(`stats-${strat}`);
+  const pnl  = p.gesamtPnL ?? 0;
+  cont.innerHTML =
+    `<div class="stat-box"><div class="label">Gesamt P&L</div><div class="val" style="color:${pnl>=0?'#4ade80':'#f87171'}">${pnl>=0?'+':''}${pnl.toFixed(2)} €</div></div>
+     <div class="stat-box"><div class="label">Win Rate</div><div class="val">${p.winRate ?? 0}%</div></div>
+     <div class="stat-box"><div class="label">Trades</div><div class="val">${p.trades ?? 0}</div></div>
+     <div class="stat-box"><div class="label">Gewinner</div><div class="val" style="color:#4ade80">${p.gewinn ?? 0}</div></div>
+     <div class="stat-box"><div class="label">Verlierer</div><div class="val" style="color:#f87171">${p.verlust ?? 0}</div></div>
+     <div class="stat-box"><div class="label">Bester Trade</div><div class="val" style="color:#4ade80">+${(p.bester??0).toFixed(2)} €</div></div>
+     <div class="stat-box"><div class="label">Schlechtester</div><div class="val" style="color:#f87171">${(p.schlechtester??0).toFixed(2)} €</div></div>
+     <div class="stat-box"><div class="label">Equity</div><div class="val" style="color:${FARBEN[strat]}">${(p.equity??0).toFixed(2)} €</div></div>`;
+}
+
+function renderChart(strat, equityDaten) {
+  const canvas = document.getElementById(`chart-${strat}`);
+  if (!canvas || !equityDaten || !equityDaten.length) return;
+  if (charts[strat]) charts[strat].destroy();
+  charts[strat] = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: equityDaten.map(d => new Date(d.ts).toLocaleDateString('de-DE')),
+      datasets: [{
+        label: 'Equity',
+        data:  equityDaten.map(d => d.equity),
+        borderColor: FARBEN[strat],
+        backgroundColor: FARBEN[strat] + '22',
+        fill: true,
+        tension: 0.3,
+        pointRadius: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#555', maxTicksLimit: 8 }, grid: { color: '#1e1e1e' } },
+        y: { ticks: { color: '#555' }, grid: { color: '#1e1e1e' } }
+      }
+    }
+  });
+}
+
+function renderTrades(strat, trades, gefiltert) {
+  const tbody = document.getElementById(`trades-${strat}`);
+  if (!tbody) return;
+  const liste = gefiltert ?? trades ?? [];
+  tbody.innerHTML = liste.slice().reverse().map(t => {
+    const dt  = new Date(t.datum).toLocaleString('de-DE');
+    const cls = t.pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+    return `<tr>
+      <td>${dt}</td>
+      <td>${t.side || '–'}</td>
+      <td class="${cls}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)} €</td>
+      <td>${(t.equity ?? 0).toFixed(2)} €</td>
+    </tr>`;
+  }).join('');
+}
+
+function filterTrades(strat, reset) {
+  let trades = alleTradesDaten[strat] || [];
+  if (!reset) {
+    const datum = document.getElementById(`datum-${strat}`)?.value;
+    const dir   = document.getElementById(`dir-${strat}`)?.value;
+    if (datum) trades = trades.filter(t => t.datum?.startsWith(datum));
+    if (dir)   trades = trades.filter(t => t.side === dir);
+  } else {
+    if (document.getElementById(`datum-${strat}`)) document.getElementById(`datum-${strat}`).value = '';
+    if (document.getElementById(`dir-${strat}`))   document.getElementById(`dir-${strat}`).value   = '';
+  }
+  renderTrades(strat, trades, trades);
+}
+
+function zeigeTab(name, el) {
+  document.querySelectorAll('.content > div').forEach(d => d.classList.add('hidden'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById(`tab-${name}`).classList.remove('hidden');
+  el.classList.add('active');
+}
+</script>
+</body>
+</html>
